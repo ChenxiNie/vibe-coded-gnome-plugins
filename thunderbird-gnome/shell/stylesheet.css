@@ -1,0 +1,10 @@
+.thunderbird-gnome-badge {
+    font-size: 8pt;
+    font-weight: bold;
+    color: white;
+    background-color: #e01b24;
+    border-radius: 99px;
+    padding: 0 3px;
+    min-width: 9px;
+    text-align: center;
+}

@@ -1,0 +1,8 @@
+<schemalist>
+  <schema id="org.gnome.shell.extensions.adaptive-dock" path="/org/gnome/shell/extensions/adaptive-dock/">
+    <key name="original" type="ma{sv}">
+      <default>nothing</default>
+      <summary>Ubuntu Dock user preferences before automatic display selection</summary>
+    </key>
+  </schema>
+</schemalist>

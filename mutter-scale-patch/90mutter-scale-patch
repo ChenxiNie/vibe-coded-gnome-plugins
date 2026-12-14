@@ -1,0 +1,4 @@
+// A mutter update puts the stock libmutter back.  Remind logged-in users to
+// re-apply the display-scale patch; nothing is rebuilt automatically.
+// (APT strings cannot contain escaped quotes, so the checks live in the script.)
+DPkg::Post-Invoke { "test ! -x /usr/local/sbin/mutter-scale-patch || /usr/local/sbin/mutter-scale-patch apt-hook || true"; };

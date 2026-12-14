@@ -1,0 +1,8 @@
+{
+  "uuid": "adaptive-dock@chenxi",
+  "name": "Adaptive Dock",
+  "description": "Show Ubuntu Dock on each stacked display, or just the leftmost display when side by side. Works with a left-hand dock.",
+  "shell-version": ["50"],
+  "settings-schema": "org.gnome.shell.extensions.adaptive-dock",
+  "version": 1
+}

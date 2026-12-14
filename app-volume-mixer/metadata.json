@@ -1,0 +1,7 @@
+{
+  "uuid": "app-volume-mixer@chenxi",
+  "name": "App Volume Mixer",
+  "description": "Adds an Applications section to the Quick Settings volume slider's dropdown, listing every app playing audio with a per-app mute toggle and volume slider.",
+  "shell-version": ["50"],
+  "version": 2
+}

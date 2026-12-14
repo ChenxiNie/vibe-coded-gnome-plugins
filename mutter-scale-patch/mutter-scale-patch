@@ -1,0 +1,371 @@
+#!/bin/bash
+# mutter-scale-patch — rebuild libmutter with extra fractional display scales
+# and keep the patched library applied across mutter package updates.
+#
+# Stock mutter only offers scales n/d with d <= 4 (MAX_DENOMINATOR in
+# src/backends/meta-monitor.c).  On a 2560x1600 panel that leaves nothing
+# between 133% and 167%.  This raises the limit for the *offered* scales only
+# (the automatically chosen default scale is left exactly as stock).
+#
+# Updates: only one file is replaced (libmutter-NN.so.0.0.0).  A mutter
+# package update overwrites it with the stock library again, which is always a
+# safe state.  Nothing is rebuilt automatically: an APT hook and a login/
+# periodic user timer only *remind* you, and you re-apply with `apply`.
+#
+# Commands:
+#   status            show what is installed
+#   check             exit 0 if patched, 1 if a re-apply is needed (no root)
+#   remind            show a desktop reminder if a re-apply is needed (no root)
+#   apply             (root) rebuild for the installed mutter and install it
+#   build DIR         build a patched library into DIR (no root needed)
+#   verify FILE       run the safety checks on a built library
+#   install FILE      (root) put a built library in place
+#   restore           (root) put the stock library back, stop reminding
+set -euo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export LC_ALL=C
+
+MAX_DENOM="${MUTTER_SCALE_MAX_DENOMINATOR:-12}"
+STATE_DIR="${MUTTER_SCALE_STATE_DIR:-/var/lib/mutter-scale-patch}"
+STATE_FILE="$STATE_DIR/state"
+IMAGE_REPO="${MUTTER_SCALE_IMAGE_REPO:-docker.io/library/ubuntu}"
+
+log()  { printf '%s\n' "mutter-scale-patch: $*" >&2; }
+die()  { log "ERROR: $*"; exit 1; }
+need_root() { [ "$(id -u)" -eq 0 ] || die "'$1' must run as root (use sudo)"; }
+
+# --- what is installed -------------------------------------------------------
+
+detect() {
+    local line
+    line=$(dpkg-query -W -f='${db:Status-Abbrev}|${Package}|${Version}|${source:Package}|${source:Version}\n' \
+               'libmutter-*-0' 2>/dev/null | awk -F'|' '$1 ~ /^ii/' | sort -t'|' -k2 -V | tail -n1)
+    [ -n "$line" ] || die "no installed libmutter-*-0 package found"
+    IFS='|' read -r _ PKG PKG_VER SRC_PKG SRC_VER <<<"$line"
+    LIB=$(dpkg -L "$PKG" | grep -E '/libmutter-[0-9]+\.so\.[0-9]+\.[0-9]+\.[0-9]+$' | head -n1)
+    [ -n "$LIB" ] && [ -f "$LIB" ] && [ ! -L "$LIB" ] || die "cannot locate the libmutter shared object of $PKG"
+    LIB_NAME=$(basename "$LIB")
+    # shellcheck disable=SC1091
+    OS_VERSION_ID=$(. /etc/os-release; echo "$VERSION_ID")
+}
+
+sha() { sha256sum "$1" | cut -d' ' -f1; }
+
+state_get() { [ -f "$STATE_FILE" ] && sed -n "s/^$1=//p" "$STATE_FILE" | head -n1 || true; }
+
+is_patched() {
+    [ -f "$STATE_FILE" ] || return 1
+    [ "$(state_get pkg_version)" = "$PKG_VER" ] || return 1
+    [ "$(state_get max_denominator)" = "$MAX_DENOM" ] || return 1
+    [ "$(state_get patched_sha256)" = "$(sha "$LIB")" ]
+}
+
+# --- build -------------------------------------------------------------------
+
+# Runs inside the container.  Kept free of host assumptions.
+container_script() {
+cat <<'EOS'
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive
+sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
+apt-get update -q
+apt-get install -y -q --no-install-recommends build-essential dpkg-dev fakeroot ca-certificates
+mkdir -p /build && cd /build
+apt-get source -q "$SRC_PKG=$SRC_VER"
+apt-get build-dep -y -q "$SRC_PKG=$SRC_VER"
+cd "$SRC_PKG"-*/
+
+f=src/backends/meta-monitor.c
+# The patch.  Each step is checked; if upstream reshuffles this code the build
+# stops here instead of producing something unexpected.
+grep -qE '^#define MAX_DENOMINATOR [0-9]+$' "$f" \
+    || { echo "PATCH-DOES-NOT-APPLY: MAX_DENOMINATOR define not found"; exit 42; }
+grep -q '^meta_monitor_calculate_supported_scales (' "$f" \
+    || { echo "PATCH-DOES-NOT-APPLY: meta_monitor_calculate_supported_scales not found"; exit 42; }
+sed -i -E "s/^#define MAX_DENOMINATOR [0-9]+\$/&\n#define MAX_SUPPORTED_DENOMINATOR $MAX_DENOM/" "$f"
+sed -i -E '/^meta_monitor_calculate_supported_scales \(/,/^}/ s/\bMAX_DENOMINATOR\b/MAX_SUPPORTED_DENOMINATOR/' "$f"
+n=$(grep -c 'MAX_SUPPORTED_DENOMINATOR' "$f" || true)
+[ "$n" = 2 ] || { echo "PATCH-DOES-NOT-APPLY: expected 2 patched lines, got $n"; exit 42; }
+echo "=== patch applied ==="; grep -n 'MAX_SUPPORTED_DENOMINATOR' "$f"
+
+export DEB_BUILD_OPTIONS="nocheck nodoc noautodbgsym parallel=$(nproc)"
+dpkg-buildpackage -b -uc -us
+cp -v ../"$PKG"_*.deb /out/
+EOS
+}
+
+cmd_build() {
+    local out="${1:?usage: build DIR}"
+    detect
+    command -v podman >/dev/null || die "podman is required for the build"
+    mkdir -p "$out"; out=$(readlink -f "$out")
+    local work; work=$(mktemp -d "$out/.build.XXXXXX")
+    container_script >"$work/build.sh"
+    log "building $SRC_PKG $SRC_VER with MAX_SUPPORTED_DENOMINATOR=$MAX_DENOM (this takes a while)"
+    local rc=0
+    podman run --rm --pull=newer \
+        -e SRC_PKG="$SRC_PKG" -e SRC_VER="$SRC_VER" -e PKG="$PKG" -e MAX_DENOM="$MAX_DENOM" \
+        -v "$work":/out \
+        "$IMAGE_REPO:$OS_VERSION_ID" bash /out/build.sh >"$out/build.log" 2>&1 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        rm -rf "$work"
+        if grep -q 'PATCH-DOES-NOT-APPLY' "$out/build.log"; then
+            die "the patch no longer applies to $SRC_PKG $SRC_VER: $(grep -m1 'PATCH-DOES-NOT-APPLY' "$out/build.log")"
+        fi
+        die "build failed (exit $rc), see $out/build.log"
+    fi
+    local deb; deb=$(ls "$work"/"$PKG"_*.deb | head -n1)
+    dpkg-deb -x "$deb" "$work/x"
+    install -m 0644 "$work/x$LIB" "$out/$LIB_NAME"
+    printf '%s\n' "$PKG_VER" >"$out/pkg_version"
+    printf '%s\n' "$MAX_DENOM" >"$out/max_denominator"
+    rm -rf "$work"
+    log "built $out/$LIB_NAME"
+}
+
+# --- safety checks -----------------------------------------------------------
+
+exports() { nm -D --defined-only "$1" | awk '{print $NF}' | sort -u; }
+needed()  { readelf -d "$1" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' | sort -u; }
+soname()  { readelf -d "$1" | sed -n 's/.*(SONAME).*\[\(.*\)\]/\1/p'; }
+
+# verify NEW REFERENCE: NEW must be a drop-in for REFERENCE on this machine.
+verify_against() {
+    local new="$1" ref="$2"
+    [ -s "$new" ] || die "verify: $new is missing or empty"
+    [ "$(soname "$new")" = "$(soname "$ref")" ] || die "verify: SONAME differs from the installed library"
+    diff <(exports "$ref") <(exports "$new") >/dev/null \
+        || die "verify: exported symbols differ from the installed library (ABI mismatch)"
+    diff <(needed "$ref") <(needed "$new") >/dev/null \
+        || die "verify: library dependencies differ from the installed library"
+    # Every symbol must resolve against the libraries installed on this host.
+    local unresolved
+    unresolved=$(ldd -r "$new" 2>&1 | grep -E 'undefined symbol|not found|version .* not found' || true)
+    [ -z "$unresolved" ] || die "verify: does not link against this system: $(head -n3 <<<"$unresolved")"
+}
+
+cmd_verify() {
+    local new="${1:?usage: verify FILE}"
+    detect
+    local dir; dir=$(dirname "$new")
+    [ ! -f "$dir/pkg_version" ] || [ "$(cat "$dir/pkg_version")" = "$PKG_VER" ] \
+        || die "verify: $new was built for $(cat "$dir/pkg_version"), installed is $PKG_VER"
+    verify_against "$new" "$LIB"
+    log "verify OK: $new is a drop-in for $LIB ($PKG_VER)"
+}
+
+# --- install / restore -------------------------------------------------------
+
+cmd_install() {
+    local new="${1:?usage: install FILE}"
+    need_root install
+    detect
+    cmd_verify "$new"
+    mkdir -p "$STATE_DIR"
+    if ! is_patched; then
+        # Whatever is in place now is the stock library of this version: keep it.
+        mkdir -p "$STATE_DIR/stock/$PKG_VER"
+        install -m 0644 "$LIB" "$STATE_DIR/stock/$PKG_VER/$LIB_NAME"
+        find "$STATE_DIR/stock" -mindepth 1 -maxdepth 1 -type d ! -name "$PKG_VER" -exec rm -rf {} +
+    fi
+    # Keep the patched build too, so a plain package reinstall needs no rebuild.
+    mkdir -p "$STATE_DIR/patched/$PKG_VER-d$MAX_DENOM"
+    install -m 0644 "$new" "$STATE_DIR/patched/$PKG_VER-d$MAX_DENOM/$LIB_NAME"
+    find "$STATE_DIR/patched" -mindepth 1 -maxdepth 1 -type d ! -name "$PKG_VER-d$MAX_DENOM" -exec rm -rf {} +
+    # Atomic swap: running sessions keep the old file until they restart.
+    local tmp; tmp=$(dirname "$LIB")/.$LIB_NAME.msp-tmp
+    install -m 0644 -o root -g root "$new" "$tmp"
+    mv -f "$tmp" "$LIB"
+    cat >"$STATE_FILE" <<EOF
+pkg=$PKG
+pkg_version=$PKG_VER
+lib=$LIB
+max_denominator=$MAX_DENOM
+patched_sha256=$(sha "$LIB")
+installed_at=$(date -Is)
+EOF
+    log "installed patched $LIB for $PKG_VER (takes effect at next login)"
+}
+
+cmd_restore() {
+    need_root restore
+    detect
+    local stock="$STATE_DIR/stock/$PKG_VER/$LIB_NAME"
+    if is_patched && [ -f "$stock" ]; then
+        local tmp; tmp=$(dirname "$LIB")/.$LIB_NAME.msp-tmp
+        install -m 0644 -o root -g root "$stock" "$tmp"
+        mv -f "$tmp" "$LIB"
+        log "stock $LIB restored from backup"
+    elif is_patched; then
+        log "no stock backup; reinstalling $PKG from the archive"
+        MUTTER_SCALE_PATCH_RUNNING=1 apt-get install -y --reinstall "$PKG=$PKG_VER"
+    else
+        log "installed library is not the patched one; nothing to restore"
+    fi
+    rm -f "$STATE_FILE"
+    touch "$STATE_DIR/disabled"
+    log "reminders turned off (sudo mutter-scale-patch apply turns the patch and reminders back on)"
+}
+
+# --- apply / reminders ---------------------------------------------------------
+
+cmd_apply() {
+    need_root apply
+    mkdir -p "$STATE_DIR"
+    exec 9>"$STATE_DIR/lock"
+    flock -n 9 || die "another run is in progress"
+    rm -f "$STATE_DIR/disabled"
+    detect
+    if is_patched; then
+        log "$PKG $PKG_VER is already patched, nothing to do"
+        return 0
+    fi
+    local cached="$STATE_DIR/patched/$PKG_VER-d$MAX_DENOM/$LIB_NAME"
+    if [ -f "$cached" ] && (verify_against "$cached" "$LIB") 2>/dev/null; then
+        log "reusing the existing patched build for $PKG_VER"
+        cmd_install "$cached"
+    else
+        local out="$STATE_DIR/build"
+        rm -rf "$out"; mkdir -p "$out"
+        (cmd_build "$out")
+        cmd_install "$out/$LIB_NAME"
+        find "$out" -mindepth 1 ! -name build.log -delete 2>/dev/null || true
+    fi
+    log "done. Log out and back in, then pick your scale in Settings > Displays."
+}
+
+# 0 = patched (or reminders off), 1 = a re-apply is needed.  Read-only.
+cmd_check() {
+    detect
+    [ ! -e "$STATE_DIR/disabled" ] || return 0
+    [ -f "$STATE_FILE" ] || return 0          # never installed: nothing to re-apply
+    if is_patched; then return 0; fi
+    echo "mutter is now $PKG_VER and the display-scale patch is not applied"
+    return 1
+}
+
+# Desktop reminder for the calling user, with "Apply now" / "Later" buttons.
+# "Apply now" opens a terminal running `sudo mutter-scale-patch apply`.
+# (Talks to the notification server over D-Bus directly: notify-send 0.8
+# wrongly reports that GNOME does not support buttons.)
+notify_with_actions() {
+    /usr/bin/python3 -I - "$@" <<'PY'
+import sys
+from gi.repository import Gio, GLib
+summary, body, timeout_s = sys.argv[1], sys.argv[2], int(sys.argv[3])
+bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+loop = GLib.MainLoop()
+result = {"action": ""}
+nid = None
+def on_signal(conn, sender, path, iface, signal, params):
+    if params[0] != nid:
+        return
+    if signal == "ActionInvoked":
+        result["action"] = params[1]
+    loop.quit()
+for sig in ("ActionInvoked", "NotificationClosed"):
+    bus.signal_subscribe("org.freedesktop.Notifications", "org.freedesktop.Notifications",
+                         sig, "/org/freedesktop/Notifications", None,
+                         Gio.DBusSignalFlags.NONE, on_signal)
+hints = {"urgency": GLib.Variant("y", 2), "resident": GLib.Variant("b", True)}
+nid = bus.call_sync("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+                    "org.freedesktop.Notifications", "Notify",
+                    GLib.Variant("(susssasa{sv}i)", ("Display scale patch", 0,
+                        "preferences-desktop-display", summary, body,
+                        ["apply", "Apply now", "later", "Later"], hints, 0)),
+                    GLib.VariantType("(u)"), Gio.DBusCallFlags.NONE, -1, None).unpack()[0]
+timed_out = []
+def on_timeout():
+    timed_out.append(True)
+    loop.quit()
+GLib.timeout_add_seconds(timeout_s, on_timeout)
+loop.run()
+if timed_out:  # unanswered: remove it so the next reminder replaces it
+    bus.call_sync("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+                  "org.freedesktop.Notifications", "CloseNotification",
+                  GLib.Variant("(u)", (nid,)), None, Gio.DBusCallFlags.NONE, -1, None)
+print(result["action"])
+PY
+}
+
+cmd_remind() {
+    local msg
+    msg=$(cmd_check) && return 0
+    local summary="mutter was updated: re-apply the display-scale patch"
+    local body="$msg. Until it is re-applied, your next login uses a standard scale. Apply now, or later with: sudo mutter-scale-patch apply"
+    local action
+    action=$(notify_with_actions "$summary" "$body" "${MUTTER_SCALE_REMIND_TIMEOUT:-21600}") || {
+        notify-send -a "Display scale patch" -i preferences-desktop-display -u critical "$summary" "$body" || true
+        return 0
+    }
+    [ "$action" = apply ] || return 0
+    local term; term=$(command -v ptyxis || command -v kgx || command -v gnome-terminal || true)
+    [ -n "$term" ] || { notify-send -a "Display scale patch" "No terminal found" "Run: sudo mutter-scale-patch apply"; return 0; }
+    local run='sudo /usr/local/sbin/mutter-scale-patch apply; echo; read -rp "Press Enter to close. "'
+    case "$(basename "$term")" in
+        ptyxis)         "$term" --new-window -- bash -c "$run" ;;
+        gnome-terminal) "$term" -- bash -c "$run" ;;
+        *)              "$term" -e bash -c "$run" ;;
+    esac
+}
+
+# Root-side: show the reminder to every logged-in graphical user, detached so
+# apt is never held up.
+notify_users() {
+    local uid bus
+    for bus in /run/user/*/bus; do
+        [ -S "$bus" ] || continue
+        uid=$(basename "$(dirname "$bus")")
+        [ "$uid" -ge 1000 ] || continue          # skip gdm's login screen
+        id -nu "$uid" >/dev/null 2>&1 || continue
+        systemd-run --quiet --no-block --uid="$uid" --collect \
+            --setenv=MUTTER_SCALE_STATE_DIR="$STATE_DIR" \
+            ${MUTTER_SCALE_REMIND_TIMEOUT:+--setenv=MUTTER_SCALE_REMIND_TIMEOUT="$MUTTER_SCALE_REMIND_TIMEOUT"} \
+            --setenv=DBUS_SESSION_BUS_ADDRESS="unix:path=$bus" \
+            --setenv=XDG_RUNTIME_DIR="/run/user/$uid" \
+            --setenv=WAYLAND_DISPLAY="$(cd "/run/user/$uid" && ls -1 wayland-[0-9] 2>/dev/null | head -n1)" \
+            /usr/local/sbin/mutter-scale-patch remind >/dev/null 2>&1 || true
+    done
+}
+
+cmd_status() {
+    detect
+    echo "package:          $PKG $PKG_VER (source $SRC_PKG $SRC_VER)"
+    echo "library:          $LIB"
+    echo "max denominator:  $MAX_DENOM"
+    if is_patched; then
+        echo "state:            PATCHED (installed $(state_get installed_at))"
+    elif [ -f "$STATE_FILE" ]; then
+        echo "state:            STOCK (patch recorded for $(state_get pkg_version), library has changed since)"
+    else
+        echo "state:            STOCK (patch never installed)"
+    fi
+    if [ -e "$STATE_DIR/disabled" ]; then
+        echo "reminders:        OFF (patch was restored)"
+    else
+        echo "reminders:        on (re-apply manually with: sudo mutter-scale-patch apply)"
+    fi
+    return 0
+}
+
+# Called by the APT hook after every dpkg run (as root).  Only reminds; never
+# rebuilds.  Skipped during our own apt calls (restore).
+cmd_apt_hook() {
+    [ -z "${MUTTER_SCALE_PATCH_RUNNING:-}" ] || return 0
+    [ -d /run/systemd/system ] || return 0
+    cmd_check >/dev/null 2>&1 && return 0
+    notify_users
+}
+
+case "${1:-}" in
+    apt-hook) cmd_apt_hook ;;
+    status)  cmd_status ;;
+    build)   shift; cmd_build "$@" ;;
+    verify)  shift; cmd_verify "$@" ;;
+    install) shift; cmd_install "$@" ;;
+    restore) cmd_restore ;;
+    apply)   cmd_apply ;;
+    check)   cmd_check ;;
+    remind)  cmd_remind ;;
+    *) sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

@@ -1,0 +1,30 @@
+.app-volume-mixer-row {
+    spacing: 12px;
+}
+
+.app-volume-mixer-app-icon {
+    icon-size: 24px;
+}
+
+.app-volume-mixer-name {
+    font-weight: bold;
+}
+
+.app-volume-mixer-header {
+    font-weight: bold;
+    font-size: 0.9em;
+    color: rgba(128, 128, 128, 1);
+}
+
+.app-volume-mixer-mute-button {
+    padding: 6px;
+    border-radius: 999px;
+}
+
+.app-volume-mixer-mute-button:checked {
+    color: -st-accent-color;
+}
+
+.app-volume-mixer-placeholder {
+    color: rgba(128, 128, 128, 1);
+}

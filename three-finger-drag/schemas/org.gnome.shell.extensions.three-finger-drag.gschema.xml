@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.three-finger-drag"
+          path="/org/gnome/shell/extensions/three-finger-drag/">
+    <key name="grace-period-ms" type="i">
+      <range min="0" max="3000"/>
+      <default>600</default>
+      <summary>Grace period after lifting fingers (ms)</summary>
+      <description>How long the button stays held after the fingers are lifted. Putting three fingers back down within this time continues the drag.</description>
+    </key>
+    <key name="speed" type="d">
+      <range min="0.1" max="5.0"/>
+      <default>1.0</default>
+      <summary>Pointer speed multiplier while dragging</summary>
+      <description>Multiplier applied to libinput's (already accelerated) three-finger motion. 1.0 matches one-finger pointer motion.</description>
+    </key>
+    <key name="start-threshold" type="d">
+      <range min="0.0" max="50.0"/>
+      <default>2.0</default>
+      <summary>Movement before the button is pressed (unaccelerated px)</summary>
+      <description>Small dead zone so a three-finger tap with slight jitter does not start a drag.</description>
+    </key>
+    <key name="one-finger-cancel-distance" type="d">
+      <range min="0.0" max="200.0"/>
+      <default>12.0</default>
+      <summary>One-finger motion that ends the drag during the grace period (px)</summary>
+      <description>Moving a single finger farther than this during the grace period releases the button. Small residual motion while lifting fingers is tolerated.</description>
+    </key>
+    <key name="two-finger-continue" type="b">
+      <default>true</default>
+      <summary>Keep dragging when going from three to two fingers</summary>
+      <description>If one finger is lifted mid-drag, the remaining two fingers keep moving the pointer with the button held (libinput drag-3fg behaviour).</description>
+    </key>
+    <key name="debug" type="b">
+      <default>false</default>
+      <summary>Log state transitions to the journal</summary>
+    </key>
+  </schema>
+</schemalist>

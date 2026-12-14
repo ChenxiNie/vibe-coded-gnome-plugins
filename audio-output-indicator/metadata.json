@@ -1,0 +1,7 @@
+{
+  "uuid": "audio-output-indicator@chenxi",
+  "name": "Audio Output Indicator",
+  "description": "Shows a headset icon in the top bar volume indicator and the Quick Settings output slider when headphones or a headset is the active output.",
+  "shell-version": ["50"],
+  "version": 1
+}

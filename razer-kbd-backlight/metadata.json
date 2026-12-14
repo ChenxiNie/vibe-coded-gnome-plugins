@@ -1,0 +1,7 @@
+{
+  "uuid": "razer-kbd-backlight@chenxi",
+  "name": "Razer Keyboard Backlight",
+  "description": "Adds a keyboard backlight slider for Razer laptops (via the OpenRazer daemon) to the dropdown of the Quick Settings display brightness slider.",
+  "shell-version": ["50"],
+  "version": 2
+}

@@ -1,0 +1,7 @@
+{
+  "uuid": "four-finger-pinch@chenxi",
+  "name": "Four Finger Pinch",
+  "description": "macOS Launchpad-style touchpad gesture: pinch in with four fingers (thumb + three) to open the app grid, spread them out to close it. The grid follows your fingers.",
+  "shell-version": ["50"],
+  "version": 1
+}

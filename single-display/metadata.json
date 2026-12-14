@@ -1,0 +1,7 @@
+{
+  "uuid": "single-display@chenxi",
+  "name": "Single Display",
+  "description": "Quick Settings toggle that turns off every display except the main (primary) one and restores the previous layout when switched off. Handy for Zoom on Wayland, whose annotation tools only work with a single display.",
+  "shell-version": ["50"],
+  "version": 1
+}

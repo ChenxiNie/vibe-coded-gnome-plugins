@@ -1,0 +1,8 @@
+{
+  "uuid": "three-finger-drag@chenxi",
+  "name": "Three Finger Drag",
+  "description": "macOS-style three-finger drag on the touchpad: three fingers moving hold the left button and move the pointer, with a short grace period after lifting. GNOME's 3-finger workspace/overview swipes move to 4 fingers.",
+  "shell-version": ["50"],
+  "settings-schema": "org.gnome.shell.extensions.three-finger-drag",
+  "version": 1
+}

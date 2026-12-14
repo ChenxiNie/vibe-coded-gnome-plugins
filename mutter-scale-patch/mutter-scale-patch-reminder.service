@@ -1,0 +1,10 @@
+[Unit]
+Description=Remind to re-apply the libmutter display-scale patch after a mutter update
+Documentation=file:/usr/local/share/doc/mutter-scale-patch/README.md
+After=graphical-session.target
+ConditionPathExists=/usr/local/sbin/mutter-scale-patch
+
+[Service]
+# The reminder waits for a click (Apply now / Later), so it may stay active.
+Type=exec
+ExecStart=/usr/local/sbin/mutter-scale-patch remind

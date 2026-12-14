@@ -1,0 +1,7 @@
+{
+  "uuid": "otp-autofill@chenxi",
+  "name": "OTP Autofill",
+  "description": "macOS-style one-time code autofill: when a sign-in code arrives by e-mail (Thunderbird) or in any notification (Gmail in the browser, SMS via GSConnect), it is copied to the clipboard and can be typed into the focused field with one click. Understands English, German and Chinese code e-mails. Everything stays local.",
+  "shell-version": ["50"],
+  "version": 1
+}

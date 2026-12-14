@@ -1,0 +1,7 @@
+{
+  "uuid": "ulauncher-focus@chenxi",
+  "name": "Ulauncher Focus",
+  "description": "Gives Ulauncher keyboard focus whenever its window appears. On Wayland, GNOME's focus-stealing prevention otherwise leaves the cursor in the previous window when Ulauncher (an XWayland client) is toggled by a hotkey helper.",
+  "shell-version": ["50"],
+  "version": 1
+}

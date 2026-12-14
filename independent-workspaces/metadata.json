@@ -1,0 +1,8 @@
+{
+  "uuid": "independent-workspaces@chenxi",
+  "name": "Independent Workspaces",
+  "description": "macOS-style 'Displays have separate Spaces': every monitor switches workspaces on its own. Switching on one monitor swaps the other monitors' windows between the old and new workspace so they appear unchanged.",
+  "shell-version": ["50"],
+  "session-modes": ["user", "unlock-dialog"],
+  "version": 1
+}

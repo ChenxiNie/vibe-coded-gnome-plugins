@@ -1,0 +1,9 @@
+{
+  "uuid": "thunderbird-gnome@chenxi",
+  "name": "Thunderbird for GNOME",
+  "description": "Thunderbird integration for GNOME Shell, with the 'Thunderbird for GNOME' Thunderbird add-on: a Slack-style top-bar icon with the unread count (the close and minimize buttons hide Thunderbird there instead of quitting), and your Thunderbird calendar events in the clock / notification panel.",
+  "shell-version": [
+    "50"
+  ],
+  "version": 1
+}

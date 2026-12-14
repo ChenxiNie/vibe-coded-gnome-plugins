@@ -1,0 +1,16 @@
+# Python bytecode and local environments
+__pycache__/
+*.py[cod]
+.venv/
+
+# Compiled schemas and extension bundles
+gschemas.compiled
+*.shell-extension.zip
+/thunderbird-gnome/dist/
+
+# Local tools and secrets
+.vscode/
+.idea/
+.env
+.env.*
+*.log

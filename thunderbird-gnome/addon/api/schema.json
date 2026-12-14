@@ -1,0 +1,14 @@
+[
+  {
+    "namespace": "trayBridge",
+    "functions": [
+      {
+        "name": "start",
+        "type": "function",
+        "async": true,
+        "description": "Hook the main windows and start the socket for the GNOME top-bar icon.",
+        "parameters": []
+      }
+    ]
+  }
+]

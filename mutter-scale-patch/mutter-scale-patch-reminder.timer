@@ -1,0 +1,9 @@
+[Unit]
+Description=Check after login and every 6 hours whether the display-scale patch needs re-applying
+
+[Timer]
+OnStartupSec=1min
+OnUnitActiveSec=6h
+
+[Install]
+WantedBy=timers.target
