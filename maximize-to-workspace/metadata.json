@@ -1,0 +1,8 @@
+{
+  "uuid": "maximize-to-workspace@chenxi",
+  "name": "Maximize to Workspace",
+  "description": "Move a maximized window to an empty workspace and bring it back when restored.",
+  "shell-version": ["50"],
+  "session-modes": ["user", "unlock-dialog"],
+  "version": 1
+}

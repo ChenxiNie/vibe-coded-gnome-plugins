@@ -13,6 +13,7 @@ requirements and known limitations.
 | --- | --- |
 | [Adaptive Dock](adaptive-dock/) | Shows Ubuntu Dock on both stacked displays. Move them side by side in Settings and only the leftmost keeps the dock. |
 | [Independent Workspaces](independent-workspaces/) | Switches workspaces on one monitor while the windows on the others stay put. |
+| [Maximize to Workspace](maximize-to-workspace/) | Moves a maximized window to its own workspace and brings it back when restored. |
 | [Single Display](single-display/) | Temporarily turns off the other screens from Quick Settings and restores the layout afterwards. |
 | [Mutter Scale Patch](mutter-scale-patch/) | Adds fractional scales such as 143% on a 2560 × 1600 panel. This system patch replaces a Mutter library. Read the recovery instructions before applying it. |
 
